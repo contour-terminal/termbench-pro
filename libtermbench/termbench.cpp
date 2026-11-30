@@ -37,9 +37,11 @@ using u16 = unsigned short;
 Benchmark::Benchmark(std::function<void(char const*, size_t n)> _writer,
                      size_t _testSizeMB,
                      TerminalSize terminalSize,
-                     std::function<void(Test const&)> _beforeTest):
+                     std::function<void(Test const&)> _beforeTest,
+                     std::function<void()> _afterWrite):
     writer_ { std::move(_writer) },
     beforeTest_ { std::move(_beforeTest) },
+    afterWrite_ { std::move(_afterWrite) },
     testSizeMB_ { _testSizeMB },
     terminalSize_ { terminalSize }
 {
@@ -89,6 +91,8 @@ void Benchmark::runAll()
 
         auto const beginTime = steady_clock::now();
         writeOutput(*buffer);
+        if (afterWrite_)
+            afterWrite_();
         buffer->clear();
         auto const diff = duration_cast<milliseconds>(steady_clock::now() - beginTime);
 
