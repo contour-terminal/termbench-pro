@@ -161,6 +161,10 @@ namespace termbench::tests
 {
 std::unique_ptr<Test> many_lines();
 std::unique_ptr<Test> long_lines();
+
+/// One endless line of non-ASCII text: a mix of 2-byte narrow letters, 3-byte double-width CJK and a
+/// 4-byte emoji, so UTF-8 decoding and character-width handling are measured, not only ASCII.
+std::unique_ptr<Test> unicode_long_lines();
 std::unique_ptr<Test> sgr_fg_lines();
 std::unique_ptr<Test> sgr_fgbg_lines();
 std::unique_ptr<Test> binary();

@@ -17,6 +17,7 @@ from other projects that cannot use the C++ API.
 
 - [x] long text lines
 - [x] short text lines
+- [x] long lines of non-ASCII text (2-byte, double-width CJK, emoji)
 - [x] text lines with foreground color
 - [x] text lines with foreground & background color
 - [ ] cursor movement (`CUB`, `CUD`, `CUF`, `CUP`, `CUU`)

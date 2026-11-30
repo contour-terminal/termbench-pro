@@ -146,6 +146,7 @@ struct TestsToRun
     bool sgrLines { true };
     bool sgrFgBgLines { true };
     bool binary { true };
+    bool unicodeLongLines { true };
     bool columnByColumn { false };
 };
 
@@ -196,6 +197,7 @@ BenchSettings parseArguments(int argc, char const* argv[], TerminalSize const& i
             settings.tests.columnByColumn = true;
             settings.tests.manyLines = false;
             settings.tests.longLines = false;
+            settings.tests.unicodeLongLines = false;
             settings.tests.sgrLines = false;
             settings.tests.sgrFgBgLines = false;
             settings.tests.binary = false;
@@ -257,6 +259,8 @@ bool addTestsToBenchmark(termbench::Benchmark& tb, BenchSettings const& settings
         tb.add(termbench::tests::many_lines());
     if (settings.tests.longLines)
         tb.add(termbench::tests::long_lines());
+    if (settings.tests.unicodeLongLines)
+        tb.add(termbench::tests::unicode_long_lines());
     if (settings.tests.sgrLines)
         tb.add(termbench::tests::sgr_fg_lines());
     if (settings.tests.sgrFgBgLines)

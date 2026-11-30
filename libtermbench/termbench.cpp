@@ -156,17 +156,21 @@ namespace termbench::tests
 namespace
 {
 
+    /// Next value of the benchmark's pseudo-random sequence (Knuth's MMIX LCG).
+    static uint64_t randomValue() noexcept
+    {
+        static uint64_t state = 1442695040888963407;
+        const auto v = state * 6364136223846793005 + 1442695040888963407;
+        state = v;
+        return v;
+    }
+
     static char randomAsciiChar() noexcept
     {
         auto constexpr Min = 'a'; // 0x20;
         auto constexpr Max = 'z'; // 0x7E;
 
-        // Knuth's MMIX
-        static uint64_t state = 1442695040888963407;
-        const auto v = state * 6364136223846793005 + 1442695040888963407;
-        state = v;
-
-        return static_cast<char>(Min + v % (Max - Min + 1));
+        return static_cast<char>(Min + randomValue() % (Max - Min + 1));
     }
 
     void writeChar(Buffer& _sink, char ch)
@@ -292,6 +296,23 @@ namespace
         void fill(Buffer& _sink) noexcept override { writeChar(_sink, randomAsciiChar()); }
     };
 
+    class UnicodeLongLines: public Test
+    {
+      public:
+        UnicodeLongLines() noexcept: Test("unicode_long_lines", "") {}
+
+        void fill(Buffer& _sink) noexcept override
+        {
+            // Narrow letters (2 bytes, width 1), CJK (3 bytes, width 2), an emoji (4 bytes, width 2).
+            static constexpr std::string_view Characters[] {
+                "\u00E9", "\u00DF", "\u0436", "\u03BB", "\u4E2D", "\u6587", "\u3042", "\U0001F642",
+            };
+            // The high bits: an LCG's low bits cycle with short periods.
+            auto const index = (randomValue() >> 32) % std::size(Characters);
+            _sink.write(Characters[index]);
+        }
+    };
+
     class SgrFgColoredText: public Test
     {
       public:
@@ -401,6 +422,11 @@ std::unique_ptr<Test> many_lines()
 std::unique_ptr<Test> long_lines()
 {
     return std::make_unique<LongLines>();
+}
+
+std::unique_ptr<Test> unicode_long_lines()
+{
+    return std::make_unique<UnicodeLongLines>();
 }
 
 std::unique_ptr<Test> sgr_fg_lines()
