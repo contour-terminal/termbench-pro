@@ -33,6 +33,8 @@ using namespace std::placeholders;
     #include <sys/ioctl.h>
     #include <sys/stat.h>
 
+    #include <poll.h>
+    #include <termios.h>
     #include <unistd.h>
 #else
     #include <Windows.h>
@@ -75,6 +77,34 @@ void nullWrite(char const*, size_t)
 {
 }
 
+#if !defined(_WIN32)
+/// Sends CAN and a primary device attributes request (DA1) through the benchmark's own output channel and
+/// waits for the terminal's answer. Terminals answer in order, so when the reply arrives every byte
+/// written before the request has been processed.
+/// @param writer The channel the test output went through (stdout or the stdout fast pipe).
+void syncWithTerminal(std::function<void(char const*, size_t)> const& writer)
+{
+    // CAN first: a test's output is cut at its byte budget, possibly inside an escape sequence, and a
+    // terminal may discard a request that arrives inside one. CAN cancels any sequence in progress.
+    writer("\x18\033[c", 4);
+    auto constexpr TimeoutMs = 120'000;
+    for (;;)
+    {
+        auto pfd = pollfd { .fd = STDIN_FILENO, .events = POLLIN, .revents = 0 };
+        if (poll(&pfd, 1, TimeoutMs) <= 0)
+        {
+            cerr << "tb: no answer to DA1 within the timeout.\n";
+            return;
+        }
+        char ch {};
+        if (read(STDIN_FILENO, &ch, 1) != 1)
+            return;
+        if (ch == 'c')
+            return;
+    }
+}
+#endif
+
 template <const std::size_t StdoutFileNo>
 void chunkedWriteToStdout(char const* _data, size_t _size)
 {
@@ -116,6 +146,7 @@ struct TestsToRun
     bool sgrLines { true };
     bool sgrFgBgLines { true };
     bool binary { true };
+    bool unicodeLongLines { true };
     bool columnByColumn { false };
 };
 
@@ -125,6 +156,7 @@ struct BenchSettings
     size_t testSizeMB = 32;
     bool nullSink = false;
     bool stdoutFastPath = false;
+    bool syncWithTerminal = false;
     std::vector<std::filesystem::path> craftedTests {};
     std::string fileout {};
     std::optional<int> earlyExitCode = std::nullopt;
@@ -155,12 +187,17 @@ BenchSettings parseArguments(int argc, char const* argv[], TerminalSize const& i
             std::cout << std::format("Ignoring {}\n", argv[i]);
 #endif
         }
+        else if (argv[i] == "--sync"sv)
+        {
+            settings.syncWithTerminal = true;
+        }
         else if (argv[i] == "--column-by-column"sv)
         {
             cout << std::format("Enabling column-by-column tests.\n");
             settings.tests.columnByColumn = true;
             settings.tests.manyLines = false;
             settings.tests.longLines = false;
+            settings.tests.unicodeLongLines = false;
             settings.tests.sgrLines = false;
             settings.tests.sgrFgBgLines = false;
             settings.tests.binary = false;
@@ -172,8 +209,9 @@ BenchSettings parseArguments(int argc, char const* argv[], TerminalSize const& i
         }
         else if (argv[i] == "--help"sv || argv[i] == "-h"sv)
         {
-            cout << std::format("{} [--null-sink] [--fixed-size] [--stdout-fastpath] [--column-by-column] "
-                                "[--size MB] [--from-file FILE] [--output FILE] [--help]\n",
+            cout << std::format("{} [--null-sink] [--fixed-size] [--stdout-fastpath] [--sync] "
+                                "[--column-by-column] [--size MB] [--from-file FILE] [--output FILE] "
+                                "[--help]\n",
                                 argv[0]);
             return { .earlyExitCode = EXIT_SUCCESS };
         }
@@ -221,6 +259,8 @@ bool addTestsToBenchmark(termbench::Benchmark& tb, BenchSettings const& settings
         tb.add(termbench::tests::many_lines());
     if (settings.tests.longLines)
         tb.add(termbench::tests::long_lines());
+    if (settings.tests.unicodeLongLines)
+        tb.add(termbench::tests::unicode_long_lines());
     if (settings.tests.sgrLines)
         tb.add(termbench::tests::sgr_fg_lines());
     if (settings.tests.sgrFgBgLines)
@@ -312,9 +352,25 @@ int main(int argc, char const* argv[])
                         : settings.stdoutFastPath ? chunkedWriteToStdout<STDOUT_FASTPATH_FD>
                                                   : chunkedWriteToStdout<STDOUT_FILENO>;
 
+    auto afterWrite = std::function<void()> {};
+#if !defined(_WIN32)
+    termios savedTermios {};
+    auto const rawInput = settings.syncWithTerminal && tcgetattr(STDIN_FILENO, &savedTermios) == 0;
+    if (rawInput)
+    {
+        auto raw = savedTermios;
+        raw.c_lflag &= ~static_cast<tcflag_t>(ICANON | ECHO);
+        tcsetattr(STDIN_FILENO, TCSANOW, &raw);
+    }
+    if (settings.syncWithTerminal)
+        afterWrite = std::bind(syncWithTerminal, writer);
+#endif
+
     termbench::Benchmark tb { writer,
                               settings.testSizeMB, // MB per test
-                              settings.requestedTerminalSize };
+                              settings.requestedTerminalSize,
+                              {},
+                              afterWrite };
 
     if (!addTestsToBenchmark(tb, settings))
         return EXIT_FAILURE;
@@ -324,6 +380,11 @@ int main(int argc, char const* argv[])
         settings.requestedTerminalSize,
         [&]() { tb.runAll(); },
     }();
+
+#if !defined(_WIN32)
+    if (rawInput)
+        tcsetattr(STDIN_FILENO, TCSANOW, &savedTermios);
+#endif
 
     cout << "\033[m\033[H\033[J";
     cout.flush();

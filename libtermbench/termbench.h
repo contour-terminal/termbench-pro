@@ -90,7 +90,8 @@ class Benchmark
     Benchmark(std::function<void(char const*, size_t n)> _writer,
               size_t _testSizeMB,
               TerminalSize terminalSize,
-              std::function<void(Test const&)> _beforeTest = {});
+              std::function<void(Test const&)> _beforeTest = {},
+              std::function<void()> _afterWrite = {});
 
     void add(std::unique_ptr<Test> _test);
 
@@ -109,6 +110,9 @@ class Benchmark
 
     std::function<void(char const*, size_t)> writer_;
     std::function<void(Test const&)> beforeTest_;
+    /// Runs inside each test's timed region, right after its output was written; used to wait until
+    /// the terminal has processed that output.
+    std::function<void()> afterWrite_;
     size_t testSizeMB_;
     TerminalSize terminalSize_;
     std::chrono::steady_clock::time_point lastWindowTitleUpdate_;
@@ -157,6 +161,10 @@ namespace termbench::tests
 {
 std::unique_ptr<Test> many_lines();
 std::unique_ptr<Test> long_lines();
+
+/// One endless line of non-ASCII text: a mix of 2-byte narrow letters, 3-byte double-width CJK and a
+/// 4-byte emoji, so UTF-8 decoding and character-width handling are measured, not only ASCII.
+std::unique_ptr<Test> unicode_long_lines();
 std::unique_ptr<Test> sgr_fg_lines();
 std::unique_ptr<Test> sgr_fgbg_lines();
 std::unique_ptr<Test> binary();
